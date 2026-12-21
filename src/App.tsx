@@ -10,9 +10,16 @@ type Chapter = (typeof chapters)[number]['id']
 type IconName = 'heart' | 'arrow' | 'back' | 'close' | 'photo' | 'music' | 'mute' | 'next' | 'sparkle'
 
 const tracks = ['Jaan Ho Meri', 'Khat', 'Pyari Amaanat', 'Main Rang Sharbaton Ka', 'august', 'Until I Found You']
-const voicePath = `${import.meta.env.BASE_URL}audio/voice.m4a`
+const assetUrl = (file: string) => `${import.meta.env.BASE_URL}assets/${encodeURIComponent(file)}`
+const voicePath = assetUrl('voice.m4a')
 const waveform = [14, 24, 18, 36, 48, 26, 64, 43, 30, 55, 74, 45, 27, 54, 39, 64, 50, 26, 39, 21, 28, 14]
 const photos = Array.from({ length: 16 }, (_, index) => `adu${index + 1}`)
+const fallbackLetter = [
+  `Happy one year, baby. I kept thinking about what to get you, and I landed on this: a place to put the photos I want to look at again, the songs that make me reach for my phone to text you, and the things I never quite get to the end of saying out loud.`,
+  `I love how “Aditi” turns into “aduuu” when I want your attention, and “baby” about three seconds later. I love that even when there's nothing to report, you're still the person I want to tell about my day. Sometimes the best part is just getting to say goodnight to you.`,
+  `I'm glad we get to be silly together. And I'm glad we get to be serious together too. Thank you for letting me be both with you, my cutie babie. If I could go back and give myself one little spoiler about this year, it'd be how easy it would become to say, “Wait, I want to tell Aditi.”`,
+  `Here's to more blurry photos, songs sent with absolutely no explanation, and all the days we haven't met yet. Happy anniversary, my love. One year down, and I still like you so, so much.`,
+]
 const two = (n: number) => String(n).padStart(2, '0')
 const heartPath = 'M12 20.5 4.2 13a4.5 4.5 0 0 1 0-6.4 4.6 4.6 0 0 1 6.5 0L12 8l1.3-1.4a4.6 4.6 0 0 1 6.5 0 4.5 4.5 0 0 1 0 6.4Z'
 
@@ -136,7 +143,7 @@ function Photo({ name, source }: { name: string; source?: string }) {
   const [failed, setFailed] = useState(false)
   return failed
     ? <span className="grid size-full min-h-24 place-content-center justify-items-center gap-2 bg-[#eedbd3] px-3 py-4 text-center text-sm font-medium"><Icon name="photo" />{name}</span>
-    : <img className="size-full object-contain" loading="lazy" alt={`Anniversary photo ${name.slice(3)}`} src={source ?? `${import.meta.env.BASE_URL}photos/${name}.jpg`} onError={() => setFailed(true)} />
+    : <img className="size-full object-contain" loading="lazy" alt={`Anniversary photo ${name.slice(3)}`} src={source ?? assetUrl(`${name}.jpeg`)} onError={() => setFailed(true)} />
 }
 
 function VoiceArt({ className = '' }: { className?: string }) {
@@ -172,9 +179,22 @@ function App() {
   const letterToggled = useRef(false)
   const sealButton = useRef<HTMLButtonElement>(null)
   const letterTitle = useRef<HTMLHeadingElement>(null)
+  const [letter, setLetter] = useState<string[] | null>(null)
   const chapter = chapters.find(item => item.id === view)
 
   useEffect(() => () => uploadUrls.current.forEach(url => URL.revokeObjectURL(url)), [])
+  useEffect(() => {
+    let cancelled = false
+    fetch(assetUrl('letter.txt'))
+      .then(response => response.ok ? response.text() : Promise.reject(new Error('missing')))
+      .then(text => {
+        const paragraphs = text.replace(/\r\n/g, '\n').split(/\n\s*\n/).map(part => part.trim()).filter(Boolean)
+        if (!paragraphs.length || paragraphs[0].startsWith('<')) throw new Error('empty')
+        if (!cancelled) setLetter(paragraphs)
+      })
+      .catch(() => { if (!cancelled) setLetter(fallbackLetter) })
+    return () => { cancelled = true }
+  }, [])
   useEffect(() => {
     if (routeChanged.current) heading.current?.focus()
   }, [view])
@@ -213,7 +233,7 @@ function App() {
         setMusicStatus('quiet')
         return
       }
-      const source = `${import.meta.env.BASE_URL}audio/songs${index + 1}.mp3`
+      const source = assetUrl(`${tracks[index]}.mp3`)
       if (player.getAttribute('src') !== source) {
         player.src = source
       } else if (player.error) {
@@ -396,11 +416,8 @@ function App() {
             ) : (
               <article className="rounded-xl border border-rose bg-[#fcf4e8] px-6 py-8 shadow-[0_8px_24px_#6b303711] sm:px-12 sm:py-10">
                 <h2 tabIndex={-1} ref={letterTitle} className="mb-5 font-display text-3xl font-semibold italic focus:outline-none sm:text-4xl">My dearest aduuu&lt;3,</h2>
-                <div className="space-y-4 text-base leading-8 text-ink">
-                  <p>Happy one year, baby. I kept thinking about what to get you, and I landed on this: a place to put the photos I want to look at again, the songs that make me reach for my phone to text you, and the things I never quite get to the end of saying out loud.</p>
-                  <p>I love how “Aditi” turns into “aduuu” when I want your attention, and “baby” about three seconds later. I love that even when there's nothing to report, you're still the person I want to tell about my day. Sometimes the best part is just getting to say goodnight to you.</p>
-                  <p>I'm glad we get to be silly together. And I'm glad we get to be serious together too. Thank you for letting me be both with you, my cutie babie. If I could go back and give myself one little spoiler about this year, it'd be how easy it would become to say, “Wait, I want to tell Aditi.”</p>
-                  <p>Here's to more blurry photos, songs sent with absolutely no explanation, and all the days we haven't met yet. Happy anniversary, my love. One year down, and I still like you so, so much.</p>
+                <div className="space-y-4 text-base leading-8 text-ink whitespace-pre-line">
+                  {(letter ?? []).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
                 </div>
                 <p className="mt-6 font-display text-2xl italic">Always yours, <Icon name="heart" className="ml-1 inline size-5 fill-wine" /></p>
                 <button type="button" onClick={() => toggleLetter(false)} className="mt-4 min-h-11 rounded-full text-sm font-bold underline underline-offset-4">Fold the letter back up</button>
