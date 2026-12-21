@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ChangeEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 
 const chapters = [
   { id: 'photos', title: 'Our Photos', label: '16 little memories', note: 'A year in snapshots, all my favorites.', action: 'Open the album', background: 'bg-[#eedbd3]' },
@@ -9,7 +9,16 @@ const chapters = [
 type Chapter = (typeof chapters)[number]['id']
 type IconName = 'heart' | 'arrow' | 'back' | 'close' | 'photo' | 'music' | 'mute' | 'next' | 'sparkle'
 
-const tracks = ['Jaan Ho Meri', 'Khat', 'Pyari Amaanat', 'Main Rang Sharbaton Ka', 'august', 'Until I Found You']
+// Songs are picked up automatically from src/assets/songs. The file name is the title shown;
+// a leading number ("01 ", "02 - ") only sets the order and is hidden.
+const songFiles = import.meta.glob('./assets/songs/*.{mp3,m4a,wav,ogg}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
+const songs = Object.entries(songFiles)
+  .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
+  .map(([file, url]) => ({
+    url,
+    title: decodeURIComponent(file.split('/').pop() ?? '').replace(/\.[^.]+$/, '').replace(/^\d+[\s._-]+/, ''),
+  }))
+const tracks = songs.map(song => song.title)
 const assetUrl = (file: string) => `${import.meta.env.BASE_URL}assets/${encodeURIComponent(file)}`
 const voicePath = assetUrl('voice.m4a')
 const waveform = [14, 24, 18, 36, 48, 26, 64, 43, 30, 55, 74, 45, 27, 54, 39, 64, 50, 26, 39, 21, 28, 14]
@@ -139,11 +148,11 @@ function Modal({ children, onClose, title, onKey }: { children: ReactNode; onClo
   )
 }
 
-function Photo({ name, source }: { name: string; source?: string }) {
+function Photo({ name }: { name: string }) {
   const [failed, setFailed] = useState(false)
   return failed
     ? <span className="grid size-full min-h-24 place-content-center justify-items-center gap-2 bg-[#eedbd3] px-3 py-4 text-center text-sm font-medium"><Icon name="photo" />{name}</span>
-    : <img className="size-full object-contain" loading="lazy" alt={`Anniversary photo ${name.slice(3)}`} src={source ?? assetUrl(`${name}.jpeg`)} onError={() => setFailed(true)} />
+    : <img className="size-full object-contain" loading="lazy" alt={`Anniversary photo ${name.slice(3)}`} src={assetUrl(`${name}.jpeg`)} onError={() => setFailed(true)} />
 }
 
 function VoiceArt({ className = '' }: { className?: string }) {
@@ -160,7 +169,6 @@ function App() {
   const [track, setTrack] = useState(0)
   const [musicOn, setMusicOn] = useState(true)
   const [musicStatus, setMusicStatus] = useState<'ready' | 'playing' | 'quiet' | 'unavailable' | 'blocked'>('ready')
-  const [voiceSource, setVoiceSource] = useState(voicePath)
   const [voiceError, setVoiceError] = useState(false)
   const music = useRef<HTMLAudioElement>(null)
   const voice = useRef<HTMLAudioElement>(null)
@@ -171,9 +179,6 @@ function App() {
   const [photo, setPhoto] = useState<number | null>(null)
   const [palette, setPalette] = useState(false)
   const [opened, setOpened] = useState(false)
-  const [uploads, setUploads] = useState<Record<string, string>>({})
-  const [uploadNote, setUploadNote] = useState('')
-  const uploadUrls = useRef<string[]>([])
   const heading = useRef<HTMLHeadingElement>(null)
   const routeChanged = useRef(false)
   const letterToggled = useRef(false)
@@ -182,7 +187,6 @@ function App() {
   const [letter, setLetter] = useState<string[] | null>(null)
   const chapter = chapters.find(item => item.id === view)
 
-  useEffect(() => () => uploadUrls.current.forEach(url => URL.revokeObjectURL(url)), [])
   useEffect(() => {
     let cancelled = false
     fetch(assetUrl('letter.txt'))
@@ -220,7 +224,7 @@ function App() {
 
   async function playMusic(start = trackIndex.current) {
     const player = music.current
-    if (!player || !musicWanted.current) return
+    if (!player || !musicWanted.current || !songs.length) return
     musicStarted.current = true
     player.volume = 0.25
     const request = ++playRequest.current
@@ -233,7 +237,7 @@ function App() {
         setMusicStatus('quiet')
         return
       }
-      const source = assetUrl(`${tracks[index]}.mp3`)
+      const source = songs[index].url
       if (player.getAttribute('src') !== source) {
         player.src = source
       } else if (player.error) {
@@ -276,31 +280,6 @@ function App() {
 
   function resumeAfterVoice() {
     if (musicWanted.current && musicStarted.current && musicStatus === 'quiet') void playMusic()
-  }
-
-  function addVoice(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    if (!file) return
-    const source = URL.createObjectURL(file)
-    uploadUrls.current.push(source)
-    setVoiceError(false)
-    setVoiceSource(source)
-    event.target.value = ''
-  }
-
-  function addPhotos(event: ChangeEvent<HTMLInputElement>) {
-    const sources: Record<string, string> = {}
-    for (const file of Array.from(event.target.files ?? [])) {
-      const name = file.name.replace(/\.[^.]+$/, '').toLowerCase()
-      if (!photos.includes(name) || !file.type.startsWith('image/')) continue
-      const url = URL.createObjectURL(file)
-      uploadUrls.current.push(url)
-      sources[name] = url
-    }
-    const count = Object.keys(sources).length
-    setUploads(previous => ({ ...previous, ...sources }))
-    setUploadNote(count ? `${count} ${count === 1 ? 'photo' : 'photos'} added for this visit.` : 'Choose image files named adu1 through adu16.')
-    event.target.value = ''
   }
 
   function stepPhoto(direction: number) {
@@ -371,17 +350,9 @@ function App() {
             <Divider />
           </header>
           {view === 'photos' && <>
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-              <p className="text-sm text-ink">Add <strong>adu1–adu16</strong> to fill the album for this visit.</p>
-              <label className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-rose px-4 text-sm font-bold hover:bg-cream focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-wine">
-                Choose photos
-                <input className="sr-only" type="file" accept="image/*" multiple onChange={addPhotos} />
-              </label>
-              {uploadNote && <p className="basis-full text-sm" role="status">{uploadNote}</p>}
-            </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">
               {photos.map((name, index) => <button key={name} type="button" aria-label={`View ${name}, photo ${index + 1} of ${photos.length}`} onClick={() => setPhoto(index)} className="overflow-hidden rounded-xl border border-rose bg-paper p-2 text-left hover:border-wine">
-                <span className="block aspect-square overflow-hidden rounded-md bg-[#eedbd3]"><Photo key={uploads[name] ?? name} name={name} source={uploads[name]} /></span>
+                <span className="block aspect-square overflow-hidden rounded-md bg-[#eedbd3]"><Photo name={name} /></span>
                 <span className="flex justify-between gap-2 px-1 py-2 text-sm font-semibold"><span>{two(index + 1)}</span><span>{name}</span></span>
               </button>)}
             </div>
@@ -392,17 +363,11 @@ function App() {
               <div className="p-4 sm:p-6">
                 <p className="text-sm font-bold uppercase tracking-[.13em]">Press play, baby</p>
                 <h2 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">Happy anniversary, aduuu&lt;3</h2>
-                <audio key={voiceSource} ref={voice} src={voiceSource} controls preload="metadata" aria-label="Personal anniversary voice note"
+                <audio ref={voice} src={voicePath} controls preload="metadata" aria-label="Personal anniversary voice note"
                   onPlay={pauseForVoice} onPause={resumeAfterVoice} onEnded={resumeAfterVoice} onError={() => { setVoiceError(true); resumeAfterVoice() }}
                   className={`mx-auto mt-4 h-14 w-full max-w-[420px] ${voiceError ? 'hidden' : 'block'}`} />
-                {voiceError && <div className="mt-4">
-                  <p role="status" className="text-sm text-ink">The voice note isn’t available yet.</p>
-                  <label className="mt-2 inline-flex min-h-11 cursor-pointer items-center rounded-full border border-wine px-4 text-sm font-bold hover:bg-paper focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-wine">
-                    Choose a recording to preview
-                    <input className="sr-only" type="file" accept="audio/*,.m4a,.mp3" onChange={addVoice} />
-                  </label>
-                  <p className="mt-1 text-sm text-ink">Only for this visit.</p>
-                </div>}
+                {voiceError && <p role="status" className="mt-4 text-sm text-ink">The voice note isn’t available yet.</p>}
+                
               </div>
             </div>
           )}
@@ -434,20 +399,20 @@ function App() {
         </div>
       </footer>
 
-      <aside aria-label="Background music" className="sticky bottom-0 z-10 border-t border-rose bg-paper pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_20px_#6b303712]">
+      {songs.length > 0 && <aside aria-label="Background music" className="sticky bottom-0 z-10 border-t border-rose bg-paper pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_20px_#6b303712]">
         <div className="mx-auto flex min-h-[64px] max-w-[1152px] items-center gap-3 px-4 py-2 sm:px-8">
           <div aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-[#eedbd3]"><Icon name="music" className="size-4" /></div>
           <div className="min-w-0 grow text-sm leading-snug" aria-live="polite">
             <p className="font-bold">Background music</p>
-            <p className="truncate text-ink">{musicStatus === 'playing' ? tracks[track] : musicStatus === 'quiet' ? 'Paused for the voice note' : musicStatus === 'unavailable' ? 'Song files not added yet' : musicStatus === 'blocked' ? 'Tap to play' : 'Six songs for us'}</p>
+            <p className="truncate text-ink">{musicStatus === 'playing' ? tracks[track] : musicStatus === 'quiet' ? 'Paused for the voice note' : musicStatus === 'unavailable' ? 'Music unavailable' : musicStatus === 'blocked' ? 'Tap to play' : `${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'} for us`}</p>
           </div>
           <button type="button" aria-label="Background music" aria-pressed={musicOn && (musicStatus === 'playing' || musicStatus === 'quiet')} onClick={toggleMusic} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-wine px-3 text-sm font-bold hover:bg-cream"><Icon name={musicStatus === 'playing' || musicStatus === 'quiet' ? 'mute' : 'music'} className="size-4" />{musicStatus === 'playing' || musicStatus === 'quiet' ? 'Mute' : 'Play'}</button>
           {musicStatus === 'playing' && <button type="button" aria-label="Next background song" onClick={() => { void playMusic((trackIndex.current + 1) % tracks.length) }} className="grid size-11 shrink-0 place-items-center rounded-full border border-rose hover:bg-cream"><Icon name="next" className="size-4" /></button>}
         </div>
-      </aside>
+      </aside>}
 
       {photo !== null && <Modal title={`Photo ${photo + 1} / ${photos.length}`} onClose={() => setPhoto(null)} onKey={stepPhoto}>
-        <div className="grid h-[min(56dvh,480px)] place-items-center overflow-hidden rounded-lg bg-[#eedbd3]"><Photo key={`${photos[photo]}-${uploads[photos[photo]] ?? ''}`} name={photos[photo]} source={uploads[photos[photo]]} /></div>
+        <div className="grid h-[min(56dvh,480px)] place-items-center overflow-hidden rounded-lg bg-[#eedbd3]"><Photo key={photos[photo]} name={photos[photo]} /></div>
         <div className="mt-4 flex items-center justify-between gap-2">
           <button type="button" aria-label="Previous photo" onClick={() => stepPhoto(-1)} className="grid size-11 place-items-center rounded-full border border-rose hover:bg-cream"><Icon name="back" /></button>
           <p className="text-sm font-semibold" aria-live="polite">{photos[photo]}</p>
