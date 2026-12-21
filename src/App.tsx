@@ -11,7 +11,7 @@ type IconName = 'heart' | 'arrow' | 'back' | 'close' | 'photo' | 'music' | 'mute
 
 // Songs are picked up automatically from src/assets/songs. The file name is the title shown;
 // a leading number ("01 ", "02 - ") only sets the order and is hidden.
-const songFiles = import.meta.glob('./assets/songs/*.{mp3,m4a,wav,ogg}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
+const songFiles = import.meta.glob('./assets/songs/*.{mp3,MP3,m4a,M4A,aac,AAC,wav,WAV,ogg,OGG}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 const songs = Object.entries(songFiles)
   .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
   .map(([file, url]) => ({
