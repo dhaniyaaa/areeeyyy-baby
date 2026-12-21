@@ -185,8 +185,19 @@ function App() {
   const sealButton = useRef<HTMLButtonElement>(null)
   const letterTitle = useRef<HTMLHeadingElement>(null)
   const [letter, setLetter] = useState<string[] | null>(null)
+  const [captions, setCaptions] = useState<string[]>([])
   const chapter = chapters.find(item => item.id === view)
 
+  useEffect(() => {
+    // captions.txt: one line per photo, line 1 = adu1, line 2 = adu2, and so on.
+    fetch(assetUrl('captions.txt'))
+      .then(response => response.ok ? response.text() : Promise.reject(new Error('missing')))
+      .then(text => {
+        if (text.trimStart().startsWith('<')) return
+        setCaptions(text.replace(/\r\n/g, '\n').split('\n').map(line => line.trim()))
+      })
+      .catch(() => {})
+  }, [])
   useEffect(() => {
     let cancelled = false
     fetch(assetUrl('letter.txt'))
@@ -353,7 +364,7 @@ function App() {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">
               {photos.map((name, index) => <button key={name} type="button" aria-label={`View ${name}, photo ${index + 1} of ${photos.length}`} onClick={() => setPhoto(index)} className="overflow-hidden rounded-xl border border-rose bg-paper p-2 text-left hover:border-wine">
                 <span className="block aspect-square overflow-hidden rounded-md bg-[#eedbd3]"><Photo name={name} /></span>
-                <span className="flex justify-between gap-2 px-1 py-2 text-sm font-semibold"><span>{two(index + 1)}</span><span>{name}</span></span>
+                <span className="flex justify-between gap-2 px-1 py-2 text-sm font-semibold"><span>{two(index + 1)}</span><span className="min-w-0 text-right">{captions[index] ?? ''}</span></span>
               </button>)}
             </div>
           </>}
@@ -415,7 +426,7 @@ function App() {
         <div className="grid h-[min(56dvh,480px)] place-items-center overflow-hidden rounded-lg bg-[#eedbd3]"><Photo key={photos[photo]} name={photos[photo]} /></div>
         <div className="mt-4 flex items-center justify-between gap-2">
           <button type="button" aria-label="Previous photo" onClick={() => stepPhoto(-1)} className="grid size-11 place-items-center rounded-full border border-rose hover:bg-cream"><Icon name="back" /></button>
-          <p className="text-sm font-semibold" aria-live="polite">{photos[photo]}</p>
+          <p className="text-sm font-semibold" aria-live="polite">{captions[photo] ?? ''}</p>
           <button type="button" aria-label="Next photo" onClick={() => stepPhoto(1)} className="grid size-11 place-items-center rounded-full border border-rose hover:bg-cream"><Icon name="arrow" /></button>
         </div>
       </Modal>}
