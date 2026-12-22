@@ -9,26 +9,17 @@ const chapters = [
 type Chapter = (typeof chapters)[number]['id']
 type IconName = 'heart' | 'arrow' | 'back' | 'close' | 'photo' | 'music' | 'mute' | 'next' | 'sparkle'
 
-// Songs are picked up automatically from src/assets/songs. The file name is the title shown;
-// a leading number ("01 ", "02 - ") only sets the order and is hidden.
-const songFiles = import.meta.glob('./assets/songs/*.{mp3,MP3,m4a,M4A,aac,AAC,wav,WAV,ogg,OGG}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
-const songs = Object.entries(songFiles)
-  .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
-  .map(([file, url]) => ({
-    url,
-    title: decodeURIComponent(file.split('/').pop() ?? '').replace(/\.[^.]+$/, '').replace(/^\d+[\s._-]+/, ''),
-  }))
+const songFiles = ['Alfaaz.mp3', 'Jaan Ban Gay-e.mp3', 'Jab Tak.mp3', 'Rang Lageya.mp3', 'Sab Tera.mp3', 'Subhaanallah.mp3']
+const publicUrl = (file: string) => `${import.meta.env.BASE_URL}${file.split('/').map(encodeURIComponent).join('/')}`
+const songs = songFiles.map(file => ({
+  url: publicUrl(`assets/songs/${file}`),
+  title: file.replace(/\.[^.]+$/, '').replace(/^\d+[\s._-]+/, ''),
+}))
 const tracks = songs.map(song => song.title)
 const assetUrl = (file: string) => `${import.meta.env.BASE_URL}assets/${encodeURIComponent(file)}`
-const voicePath = assetUrl('voice.m4a')
+const voicePath = assetUrl('loveaudio.mp4')
 const waveform = [14, 24, 18, 36, 48, 26, 64, 43, 30, 55, 74, 45, 27, 54, 39, 64, 50, 26, 39, 21, 28, 14]
 const photos = Array.from({ length: 16 }, (_, index) => `adu${index + 1}`)
-const fallbackLetter = [
-  `Happy one year, baby. I kept thinking about what to get you, and I landed on this: a place to put the photos I want to look at again, the songs that make me reach for my phone to text you, and the things I never quite get to the end of saying out loud.`,
-  `I love how “Aditi” turns into “aduuu” when I want your attention, and “baby” about three seconds later. I love that even when there's nothing to report, you're still the person I want to tell about my day. Sometimes the best part is just getting to say goodnight to you.`,
-  `I'm glad we get to be silly together. And I'm glad we get to be serious together too. Thank you for letting me be both with you, my cutie babie. If I could go back and give myself one little spoiler about this year, it'd be how easy it would become to say, “Wait, I want to tell Aditi.”`,
-  `Here's to more blurry photos, songs sent with absolutely no explanation, and all the days we haven't met yet. Happy anniversary, my love. One year down, and I still like you so, so much.`,
-]
 const two = (n: number) => String(n).padStart(2, '0')
 const heartPath = 'M12 20.5 4.2 13a4.5 4.5 0 0 1 0-6.4 4.6 4.6 0 0 1 6.5 0L12 8l1.3-1.4a4.6 4.6 0 0 1 6.5 0 4.5 4.5 0 0 1 0 6.4Z'
 
@@ -152,7 +143,7 @@ function Photo({ name }: { name: string }) {
   const [failed, setFailed] = useState(false)
   return failed
     ? <span className="grid size-full min-h-24 place-content-center justify-items-center gap-2 bg-[#eedbd3] px-3 py-4 text-center text-sm font-medium"><Icon name="photo" />{name}</span>
-    : <img className="size-full object-contain" loading="lazy" alt={`Anniversary photo ${name.slice(3)}`} src={assetUrl(`${name}.jpeg`)} onError={() => setFailed(true)} />
+    : <img className="size-full object-contain object-center" loading="lazy" alt={`Anniversary photo ${name.slice(3)}`} src={assetUrl(`${name}.jpeg`)} onError={() => setFailed(true)} />
 }
 
 function VoiceArt({ className = '' }: { className?: string }) {
@@ -166,15 +157,23 @@ function VoiceArt({ className = '' }: { className?: string }) {
 
 function App() {
   const [view, setView] = useState<Chapter | 'home'>('home')
-  const [track, setTrack] = useState(0)
+  const [track, setTrack] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('anniversary-bg-music') || '{}')
+      return typeof saved.track === 'number' && saved.track >= 0 && saved.track < songs.length ? saved.track : 0
+    } catch {
+      return 0
+    }
+  })
   const [musicOn, setMusicOn] = useState(true)
   const [musicStatus, setMusicStatus] = useState<'ready' | 'playing' | 'quiet' | 'unavailable' | 'blocked'>('ready')
+  const [trackMenu, setTrackMenu] = useState(false)
   const [voiceError, setVoiceError] = useState(false)
   const music = useRef<HTMLAudioElement>(null)
   const voice = useRef<HTMLAudioElement>(null)
   const musicWanted = useRef(true)
   const musicStarted = useRef(false)
-  const trackIndex = useRef(0)
+  const trackIndex = useRef(track)
   const playRequest = useRef(0)
   const [photo, setPhoto] = useState<number | null>(null)
   const [palette, setPalette] = useState(false)
@@ -184,8 +183,9 @@ function App() {
   const letterToggled = useRef(false)
   const sealButton = useRef<HTMLButtonElement>(null)
   const letterTitle = useRef<HTMLHeadingElement>(null)
-  const [letter, setLetter] = useState<string[] | null>(null)
   const [captions, setCaptions] = useState<string[]>([])
+  const [letterImageStatus, setLetterImageStatus] = useState<'loading' | 'loaded' | 'missing'>('loading')
+  const letterSection = useRef<HTMLDivElement>(null)
   const chapter = chapters.find(item => item.id === view)
 
   useEffect(() => {
@@ -199,24 +199,18 @@ function App() {
       .catch(() => {})
   }, [])
   useEffect(() => {
-    let cancelled = false
-    fetch(assetUrl('letter.txt'))
-      .then(response => response.ok ? response.text() : Promise.reject(new Error('missing')))
-      .then(text => {
-        const paragraphs = text.replace(/\r\n/g, '\n').split(/\n\s*\n/).map(part => part.trim()).filter(Boolean)
-        if (!paragraphs.length || paragraphs[0].startsWith('<')) throw new Error('empty')
-        if (!cancelled) setLetter(paragraphs)
-      })
-      .catch(() => { if (!cancelled) setLetter(fallbackLetter) })
-    return () => { cancelled = true }
-  }, [])
-  useEffect(() => {
     if (routeChanged.current) heading.current?.focus()
   }, [view])
   useEffect(() => {
     if (letterToggled.current) {
       (opened ? letterTitle.current : sealButton.current)?.focus()
       letterToggled.current = false
+    }
+  }, [opened])
+
+  useEffect(() => {
+    if (opened) {
+      requestAnimationFrame(() => letterSection.current?.scrollIntoView({ block: 'start' }))
     }
   }, [opened])
 
@@ -242,8 +236,13 @@ function App() {
 
     for (let offset = 0; offset < tracks.length; offset++) {
       const index = (start + offset) % tracks.length
+      const isTrackChange = trackIndex.current !== index
       trackIndex.current = index
       setTrack(index)
+      try {
+        const saved = JSON.parse(localStorage.getItem('anniversary-bg-music') || '{}')
+        localStorage.setItem('anniversary-bg-music', JSON.stringify({ ...saved, track: index, currentTime: isTrackChange ? 0 : saved.currentTime }))
+      } catch {}
       if (voice.current && !voice.current.paused) {
         setMusicStatus('quiet')
         return
@@ -254,6 +253,18 @@ function App() {
       } else if (player.error) {
         player.load()
       }
+      try {
+        const saved = JSON.parse(localStorage.getItem('anniversary-bg-music') || '{}')
+        if (saved.track === index && Number.isFinite(saved.currentTime) && saved.currentTime > 0) {
+          const restoreTime = () => {
+            if (player.readyState >= 1 && Number.isFinite(player.duration)) {
+              player.currentTime = Math.min(saved.currentTime, Math.max(0, player.duration - 0.1))
+            }
+          }
+          if (player.readyState >= 1) restoreTime()
+          else player.addEventListener('loadedmetadata', restoreTime, { once: true })
+        }
+      } catch {}
       try {
         await player.play()
         if (playRequest.current === request) setMusicStatus('playing')
@@ -304,7 +315,14 @@ function App() {
 
   return (
     <div className="mx-auto flex min-h-dvh w-full flex-col border-t-[5px] border-wine pt-[env(safe-area-inset-top)]">
-      <audio ref={music} preload="none" onEnded={() => { void playMusic((trackIndex.current + 1) % tracks.length) }} />
+      <audio ref={music} preload="none" loop onTimeUpdate={() => {
+        const player = music.current
+        if (!player) return
+        try {
+          const saved = JSON.parse(localStorage.getItem('anniversary-bg-music') || '{}')
+          localStorage.setItem('anniversary-bg-music', JSON.stringify({ ...saved, track: trackIndex.current, currentTime: player.currentTime }))
+        } catch {}
+      }} />
       <header className="mx-auto flex w-full max-w-[1320px] items-center justify-between gap-3 border-b border-rose/55 px-4 py-2 sm:px-10 lg:px-14">
         <button type="button" onClick={() => navigate('home')} className="flex min-h-11 shrink-0 items-center gap-2.5 text-left" aria-label="For Aditi, home">
           <span className="grid size-9 place-items-center rounded-full bg-wine text-cream"><Icon name="heart" className="size-4 fill-cream" /></span>
@@ -378,7 +396,7 @@ function App() {
                   onPlay={pauseForVoice} onPause={resumeAfterVoice} onEnded={resumeAfterVoice} onError={() => { setVoiceError(true); resumeAfterVoice() }}
                   className={`mx-auto mt-4 h-14 w-full max-w-[420px] ${voiceError ? 'hidden' : 'block'}`} />
                 {voiceError && <p role="status" className="mt-4 text-sm text-ink">The voice note isn’t available yet.</p>}
-                
+
               </div>
             </div>
           )}
@@ -390,14 +408,20 @@ function App() {
                 <button ref={sealButton} type="button" onClick={() => toggleLetter(true)} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-wine px-6 text-sm font-bold text-paper hover:bg-ink">Break the seal <Icon name="heart" className="size-4" /></button>
               </div>
             ) : (
-              <article className="rounded-xl border border-rose bg-[#fcf4e8] px-6 py-8 shadow-[0_8px_24px_#6b303711] sm:px-12 sm:py-10">
-                <h2 tabIndex={-1} ref={letterTitle} className="mb-5 font-display text-3xl font-semibold italic focus:outline-none sm:text-4xl">My dearest aduuu&lt;3,</h2>
-                <div className="space-y-4 text-base leading-8 text-ink whitespace-pre-line">
-                  {(letter ?? []).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
-                </div>
-                <p className="mt-6 font-display text-2xl italic">Always yours, <Icon name="heart" className="ml-1 inline size-5 fill-wine" /></p>
+              <div ref={letterSection} className="scroll-mt-4">
+                {letterImageStatus !== 'missing' && (
+                  <img
+                    src={assetUrl('letter.png')}
+                    alt="My letter to Aditi"
+                    onLoad={() => setLetterImageStatus('loaded')}
+                    onError={() => setLetterImageStatus('missing')}
+                    className={`mx-auto block h-auto w-full rounded-xl border border-rose bg-[#fcf4e8] ${letterImageStatus === 'loading' ? 'min-h-[60dvh]' : ''}`}
+                  />
+                )}
+                {letterImageStatus === 'missing' && <p role="status" className="rounded-xl border border-rose bg-[#fcf4e8] px-6 py-10 text-center text-sm text-ink">The letter image isn’t available yet.</p>}
+                {letterImageStatus === 'loaded' && <h2 tabIndex={-1} ref={letterTitle} className="sr-only focus:outline-none">My letter to Aditi</h2>}
                 <button type="button" onClick={() => toggleLetter(false)} className="mt-4 min-h-11 rounded-full text-sm font-bold underline underline-offset-4">Fold the letter back up</button>
-              </article>
+              </div>
             )}
           </div>}
         </main>
@@ -411,19 +435,23 @@ function App() {
       </footer>
 
       {songs.length > 0 && <aside aria-label="Background music" className="sticky bottom-0 z-10 border-t border-rose bg-paper pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_20px_#6b303712]">
-        <div className="mx-auto flex min-h-[64px] max-w-[1152px] items-center gap-3 px-4 py-2 sm:px-8">
+        <div className="relative mx-auto flex min-h-[64px] max-w-[1152px] items-center gap-3 px-4 py-2 sm:px-8">
           <div aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-[#eedbd3]"><Icon name="music" className="size-4" /></div>
           <div className="min-w-0 grow text-sm leading-snug" aria-live="polite">
             <p className="font-bold">Background music</p>
-            <p className="truncate text-ink">{musicStatus === 'playing' ? tracks[track] : musicStatus === 'quiet' ? 'Paused for the voice note' : musicStatus === 'unavailable' ? 'Music unavailable' : musicStatus === 'blocked' ? 'Tap to play' : `${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'} for us`}</p>
+            <button type="button" onClick={() => setTrackMenu(open => !open)} className="block max-w-full truncate text-left text-ink underline-offset-2 hover:underline">{musicStatus === 'playing' ? tracks[track] : musicStatus === 'quiet' ? 'Paused for the voice note' : musicStatus === 'unavailable' ? 'Music unavailable' : musicStatus === 'blocked' ? 'Tap to play' : `${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'} for us`}</button>
           </div>
+          {trackMenu && <div className="absolute bottom-full left-3 mb-2 w-[min(280px,calc(100%-24px))] rounded-xl border border-rose bg-paper p-2 shadow-xl sm:left-8">
+            <p className="px-3 py-2 text-xs font-bold uppercase tracking-[.14em]">Choose a song</p>
+            {tracks.map((title, index) => <button key={title} type="button" onClick={() => { setTrackMenu(false); void playMusic(index) }} className={`block min-h-11 w-full rounded-lg px-3 text-left text-sm hover:bg-cream ${index === track ? 'font-bold text-wine' : ''}`}>{title}</button>)}
+          </div>}
           <button type="button" aria-label="Background music" aria-pressed={musicOn && (musicStatus === 'playing' || musicStatus === 'quiet')} onClick={toggleMusic} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-wine px-3 text-sm font-bold hover:bg-cream"><Icon name={musicStatus === 'playing' || musicStatus === 'quiet' ? 'mute' : 'music'} className="size-4" />{musicStatus === 'playing' || musicStatus === 'quiet' ? 'Mute' : 'Play'}</button>
           {musicStatus === 'playing' && <button type="button" aria-label="Next background song" onClick={() => { void playMusic((trackIndex.current + 1) % tracks.length) }} className="grid size-11 shrink-0 place-items-center rounded-full border border-rose hover:bg-cream"><Icon name="next" className="size-4" /></button>}
         </div>
       </aside>}
 
       {photo !== null && <Modal title={`Photo ${photo + 1} / ${photos.length}`} onClose={() => setPhoto(null)} onKey={stepPhoto}>
-        <div className="grid h-[min(56dvh,480px)] place-items-center overflow-hidden rounded-lg bg-[#eedbd3]"><Photo key={photos[photo]} name={photos[photo]} /></div>
+        <div className="grid aspect-square w-full place-items-center overflow-hidden rounded-lg bg-[#eedbd3]"><Photo key={photos[photo]} name={photos[photo]} /></div>
         <div className="mt-4 flex items-center justify-between gap-2">
           <button type="button" aria-label="Previous photo" onClick={() => stepPhoto(-1)} className="grid size-11 place-items-center rounded-full border border-rose hover:bg-cream"><Icon name="back" /></button>
           <p className="text-sm font-semibold" aria-live="polite">{captions[photo] ?? ''}</p>
